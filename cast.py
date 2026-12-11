@@ -15,7 +15,8 @@ import threading
 import time
 
 
-SCENES_DIR = Path(__file__).resolve().parent / "scenes"
+SCRIPT_DIR = Path(__file__).resolve().parent
+SCENES_DIR = SCRIPT_DIR / "scenes"
 RUNNERS = ("acp", "codex", "claude", "agy")
 CACHE_TTL = 24 * 60 * 60
 DIFF_LIMIT = 60 * 1024
@@ -25,7 +26,11 @@ JSON_STRING = r'"(?:[^"\\]|\\.)*"'
 
 
 def config_dir():
-    return Path(os.environ.get("AGENT_CAST_CONFIG_DIR") or "~/.config/agent-cast").expanduser()
+    if os.environ.get("AGENT_CAST_CONFIG_DIR"):
+        return Path(os.environ["AGENT_CAST_CONFIG_DIR"]).expanduser()
+    if (SCRIPT_DIR / "profiles.json").exists() or (SCRIPT_DIR / "config.json").exists():
+        return SCRIPT_DIR
+    return Path("~/.config/agent-cast").expanduser()
 
 
 def cache_dir():
@@ -222,7 +227,7 @@ def show(args, config, directory):
     scenes = [{k: scene.get(k, "") for k in ("id", "name", "access", "gist")}
               for scene in load_scenes(directory)]
     members = config.get("members", {})
-    hint = f"可将 profiles.example.json 复制到 {path}，再填写个人模型注解。" if not path.exists() else ""
+    hint = f"可将 profiles.example.json 复制或软链到 {SCRIPT_DIR / 'profiles.json'}（或 {path}），再填写个人模型注解。" if not path.exists() else ""
     if args.json:
         data = {"models": groups, "unprofiled": unprofiled, "scenes": scenes}
         if members:

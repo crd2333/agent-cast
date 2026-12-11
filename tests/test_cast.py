@@ -142,6 +142,17 @@ class AgentCastTests(unittest.TestCase):
         self.assertIn("profiles.example.json", output)
         self.assertNotIn("回退成员", output)
 
+    def test_config_dir_prefers_skill_directory_when_present(self):
+        skill = self.root / "skill"
+        skill.mkdir()
+        with patch.object(cast, "SCRIPT_DIR", skill), patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("AGENT_CAST_CONFIG_DIR", None)
+            self.assertEqual(cast.config_dir(), Path("~/.config/agent-cast").expanduser())
+            (skill / "profiles.json").write_text('{"models": []}', encoding="utf-8")
+            self.assertEqual(cast.config_dir(), skill)
+            os.environ["AGENT_CAST_CONFIG_DIR"] = str(self.config)
+            self.assertEqual(cast.config_dir(), self.config)
+
     def test_scene_override_sorting_and_rounds(self):
         scenes = self.config / "scenes"
         scenes.mkdir()
