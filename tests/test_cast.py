@@ -116,29 +116,55 @@ class AgentCastTests(unittest.TestCase):
 
     def test_profile_join_and_show(self):
         cast.write_json(self.profiles, {"models": [
-            {"label": "B first", "match": "^b-", "strengths": "B strength"},
+            {"label": "B first", "match": "(^|/)b-", "strengths": "B strength"},
             {"label": "A", "match": ["/a-", "^b-"], "caution": "A caution"},
             {"label": "Stale", "match": "^missing"},
         ]})
-        ids = [f"b-{i:02d}" for i in range(13)] + [
-            "b-only-high", "b-var-high", "b-var-low", "b-var-xhigh",
-        ]
-        cast.write_json(self.config_file, {"sources": self.discovery,
-                                           "extraModels": ["bare-id", "u-high", "u-low", *ids], "members": {
-                                               "example": {"type": "agy", "cmd": ["agy"], "model": "pi/A-1"}}})
+        pi_file = self.root / "pi-models.json"
+        cast.write_json(pi_file, {"providers": {"provider": {"models": [{"id": "b-pi"}, {"id": "u-pi"}]}}})
+        cast.write_json(self.cache / "agy-models.json", ["b-var-high", "b-var-low", "b-var-xhigh", "u-high", "u-low"])
+        extra_ids = [f"b-{i:02d}" for i in range(13)] + ["b-only-high", "b-var-high"]
+        cast.write_json(self.config_file, {
+            "sources": {"piModelsFiles": [str(pi_file)], "agy": True},
+            "extraModels": ["bare-id", *extra_ids],
+            "members": {
+                "example": {"type": "agy", "cmd": ["agy"], "model": "pi/A-1"},
+                "dup": {"type": "agy", "cmd": ["agy"], "model": "b-var-high"},
+            },
+        })
         data = json.loads(self.cli("roster", "--json").stdout)
+        expected_b_extra = [f"b-{i:02d}" for i in range(13)] + ["b-only-high"]
+        expected_b_agy = ["b-var-high", "b-var-low", "b-var-xhigh"]
         self.assertEqual(data["models"], [
-            {"label": "B first", "strengths": "B strength", "ids": sorted(ids)},
-            {"label": "A", "caution": "A caution", "ids": ["pi/A-1"]},
+            {
+                "label": "B first",
+                "strengths": "B strength",
+                "bySource": {"pi": ["provider/b-pi"], "agy": expected_b_agy, "extra": expected_b_extra},
+                "ids": sorted(["provider/b-pi", *expected_b_agy, *expected_b_extra]),
+            },
+            {
+                "label": "A",
+                "caution": "A caution",
+                "bySource": {"member": ["pi/A-1"]},
+                "ids": ["pi/A-1"],
+            },
         ])
-        self.assertEqual(data["unprofiled"], ["bare-id", "u-high", "u-low"])
+        self.assertEqual(data["unprofiled"], ["bare-id", "provider/u-pi", "u-high", "u-low"])
+        self.assertEqual(data["unprofiledBySource"], {
+            "pi": ["provider/u-pi"],
+            "agy": ["u-high", "u-low"],
+            "extra": ["bare-id"],
+        })
         self.assertIn("example", data["members"])
         output = self.cli("show").stdout
-        self.assertIn(", ".join(f"b-{i:02d}" for i in range(13)), output)
-        self.assertIn("b-only-high, b-var-{low,high,xhigh}", output)
+        self.assertIn(
+            f"B first：[pi] provider/b-pi | [agy] b-var-{{low,high,xhigh}} | [extra] {', '.join(f'b-{i:02d}' for i in range(13))}, b-only-high",
+            output,
+        )
+        self.assertIn("A：[member] pi/A-1", output)
         self.assertNotIn("more)", output)
         self.assertNotIn("Stale", output)
-        self.assertIn("其他可用（未标注）：bare-id, u-{low,high}", output)
+        self.assertIn("其他可用（未标注）：[pi] provider/u-pi | [agy] u-{low,high} | [extra] bare-id", output)
 
     def test_show_without_profiles_or_members(self):
         output = self.cli("show").stdout

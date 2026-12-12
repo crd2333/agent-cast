@@ -141,12 +141,23 @@ def agy_models(cache, refresh):
 
 def reachable_models(config, refresh):
     sources = config.get("sources", {})
-    models = set(pi_models(sources))
+    by_source = {}
+    seen = set()
+
+    def add(source, items):
+        unique = sorted(set(items))
+        if source in ("extra", "member"):
+            unique = [model for model in unique if model not in seen]
+        if unique:
+            by_source[source] = unique
+            seen.update(unique)
+
+    add("pi", pi_models(sources))
     if sources.get("agy") is not False:
-        models.update(agy_models(cache_dir() / "agy-models.json", refresh))
-    models.update(config.get("extraModels", []))
-    models.update(m["model"] for m in config.get("members", {}).values() if m.get("model"))
-    return sorted(models)
+        add("agy", agy_models(cache_dir() / "agy-models.json", refresh))
+    add("extra", config.get("extraModels", []))
+    add("member", (m["model"] for m in config.get("members", {}).values() if m.get("model")))
+    return by_source
 
 
 def load_profiles(path):
@@ -171,16 +182,25 @@ def matching_profile(model, profiles):
                  if any(pattern.search(model) for pattern in patterns)), None)
 
 
-def join_profiles(models, profiles):
+def join_profiles(models_by_source, profiles):
     groups = [{k: profile[k] for k in ("label", "strengths", "caution") if k in profile}
               for profile, _ in profiles]
     for group in groups:
-        group["ids"] = []
-    unprofiled = []
-    for model in models:
-        i = matching_profile(model, profiles)
-        (unprofiled if i is None else groups[i]["ids"]).append(model)
-    return [group for group in groups if group["ids"]], unprofiled
+        group["bySource"] = {}
+    unprofiled_by_source = {}
+    for source, models in models_by_source.items():
+        for model in models:
+            i = matching_profile(model, profiles)
+            target = unprofiled_by_source if i is None else groups[i]["bySource"]
+            target.setdefault(source, []).append(model)
+    result_groups = []
+    for group in groups:
+        if not group["bySource"]:
+            continue
+        group["ids"] = sorted({m for ids in group["bySource"].values() for m in ids})
+        result_groups.append(group)
+    unprofiled = sorted({m for ids in unprofiled_by_source.values() for m in ids})
+    return result_groups, unprofiled, unprofiled_by_source
 
 
 def parse_scene(path):
@@ -250,15 +270,22 @@ def collapse_effort_variants(ids):
     return collapsed
 
 
+def format_sourced_ids(by_source):
+    return " | ".join(
+        f"[{source}] {', '.join(collapse_effort_variants(ids))}"
+        for source, ids in by_source.items() if ids
+    )
+
+
 def show(args, config, directory):
     path = directory / "profiles.json"
-    groups, unprofiled = join_profiles(reachable_models(config, args.refresh), load_profiles(path))
+    groups, unprofiled, unprofiled_by_source = join_profiles(reachable_models(config, args.refresh), load_profiles(path))
     scenes = [{k: scene.get(k, "") for k in ("id", "name", "access", "gist")}
               for scene in load_scenes(directory)]
     members = config.get("members", {})
     hint = f"可将 profiles.example.json 复制或软链到 {SCRIPT_DIR / 'profiles.json'}（或 {path}），再填写个人模型注解。" if not path.exists() else ""
     if args.json:
-        data = {"models": groups, "unprofiled": unprofiled, "scenes": scenes}
+        data = {"models": groups, "unprofiled": unprofiled, "unprofiledBySource": unprofiled_by_source, "scenes": scenes}
         if members:
             data["members"] = members
         if hint:
@@ -267,14 +294,14 @@ def show(args, config, directory):
         return
     print("可用模型")
     for group in groups:
-        listing = ", ".join(collapse_effort_variants(group["ids"]))
+        listing = format_sourced_ids(group["bySource"])
         print(f"  {group['label']}：{listing}")
         if group.get("strengths"):
             print(f"    特长：{group['strengths']}")
         if group.get("caution"):
             print(f"    ⚠️ 注意：{group['caution']}")
-    if unprofiled:
-        print("  其他可用（未标注）：" + ", ".join(collapse_effort_variants(unprofiled)))
+    if unprofiled_by_source:
+        print("  其他可用（未标注）：" + format_sourced_ids(unprofiled_by_source))
     if hint:
         print(hint)
     print("\n场景")
