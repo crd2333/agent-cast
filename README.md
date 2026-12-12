@@ -16,7 +16,7 @@
 
 ```bash
 cp -r agent-cast /path/to/host/skills/
-cp profiles.json.example /path/to/host/skills/agent-cast/profiles.json
+cp profiles.example.json /path/to/host/skills/agent-cast/profiles.json
 ```
 
 随后在 `profiles.json` 中填写自己对不同模型画像的描述。例如，对于 gpt-6.2 这种不说人话、审美差、防御性思维的模型，可以写：

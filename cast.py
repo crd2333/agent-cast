@@ -23,6 +23,8 @@ DIFF_LIMIT = 60 * 1024
 ROUND_SEPARATOR = "\n=== 再来一轮 ===\n"
 ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 JSON_STRING = r'"(?:[^"\\]|\\.)*"'
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+EFFORT_SUFFIX = re.compile(r"^(.*)-(low|medium|high|xhigh|max)$", re.IGNORECASE)
 
 
 def config_dir():
@@ -221,6 +223,33 @@ def print_members(members):
         print(f"  {name} ({member['type']}): {shlex_join(member['cmd'])}{settings}")
 
 
+def collapse_effort_variants(ids):
+    buckets = {}
+    order = []
+    for model_id in ids:
+        match = EFFORT_SUFFIX.match(model_id)
+        if match:
+            base, level = match.group(1), match.group(2).lower()
+            if base not in buckets:
+                buckets[base] = []
+                order.append((True, base))
+            buckets[base].append((level, model_id))
+        else:
+            order.append((False, model_id))
+    collapsed = []
+    for is_effort, value in order:
+        if not is_effort:
+            collapsed.append(value)
+            continue
+        entries = buckets[value]
+        levels = sorted({lvl for lvl, _ in entries}, key=EFFORT_LEVELS.index)
+        if len(levels) == 1:
+            collapsed.append(entries[0][1])
+        else:
+            collapsed.append(f"{value}-{{{','.join(levels)}}}")
+    return collapsed
+
+
 def show(args, config, directory):
     path = directory / "profiles.json"
     groups, unprofiled = join_profiles(reachable_models(config, args.refresh), load_profiles(path))
@@ -238,15 +267,14 @@ def show(args, config, directory):
         return
     print("可用模型")
     for group in groups:
-        ids = group["ids"]
-        listing = ", ".join(ids if len(ids) <= 12 else ids[:10] + [f"(+{len(ids) - 10} more)"])
+        listing = ", ".join(collapse_effort_variants(group["ids"]))
         print(f"  {group['label']}：{listing}")
         if group.get("strengths"):
             print(f"    特长：{group['strengths']}")
         if group.get("caution"):
             print(f"    ⚠️ 注意：{group['caution']}")
     if unprofiled:
-        print("  其他可用（未标注）：" + ", ".join(unprofiled))
+        print("  其他可用（未标注）：" + ", ".join(collapse_effort_variants(unprofiled)))
     if hint:
         print(hint)
     print("\n场景")

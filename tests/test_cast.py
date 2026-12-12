@@ -120,22 +120,25 @@ class AgentCastTests(unittest.TestCase):
             {"label": "A", "match": ["/a-", "^b-"], "caution": "A caution"},
             {"label": "Stale", "match": "^missing"},
         ]})
-        ids = [f"b-{i:02d}" for i in range(13)]
+        ids = [f"b-{i:02d}" for i in range(13)] + [
+            "b-only-high", "b-var-high", "b-var-low", "b-var-xhigh",
+        ]
         cast.write_json(self.config_file, {"sources": self.discovery,
-                                           "extraModels": ["bare-id", *ids], "members": {
+                                           "extraModels": ["bare-id", "u-high", "u-low", *ids], "members": {
                                                "example": {"type": "agy", "cmd": ["agy"], "model": "pi/A-1"}}})
         data = json.loads(self.cli("roster", "--json").stdout)
         self.assertEqual(data["models"], [
-            {"label": "B first", "strengths": "B strength", "ids": ids},
+            {"label": "B first", "strengths": "B strength", "ids": sorted(ids)},
             {"label": "A", "caution": "A caution", "ids": ["pi/A-1"]},
         ])
-        self.assertEqual(data["unprofiled"], ["bare-id"])
+        self.assertEqual(data["unprofiled"], ["bare-id", "u-high", "u-low"])
         self.assertIn("example", data["members"])
         output = self.cli("show").stdout
-        self.assertIn(", ".join(ids[:10]) + ", (+3 more)", output)
-        self.assertNotIn(ids[10], output)
+        self.assertIn(", ".join(f"b-{i:02d}" for i in range(13)), output)
+        self.assertIn("b-only-high, b-var-{low,high,xhigh}", output)
+        self.assertNotIn("more)", output)
         self.assertNotIn("Stale", output)
-        self.assertIn("其他可用（未标注）：bare-id", output)
+        self.assertIn("其他可用（未标注）：bare-id, u-{low,high}", output)
 
     def test_show_without_profiles_or_members(self):
         output = self.cli("show").stdout
